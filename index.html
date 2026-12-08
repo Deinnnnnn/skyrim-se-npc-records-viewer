@@ -1,0 +1,1940 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skyrim SE 机制记录查看器</title>
+<style>
+:root {
+  --bg: #d9e1e6;
+  --bg-mist: #cfd9e0;
+  --surface: #f7f9fb;
+  --surface-subtle: rgba(238, 243, 247, .66);
+  --surface-hover: rgba(232, 239, 245, .74);
+  --border: rgba(154, 172, 187, .62);
+  --border-soft: rgba(182, 197, 209, .58);
+  --ink: #13202b;
+  --ink-secondary: #2a3c4a;
+  --ink-muted: #495c6c;
+  --accent: #2c4a62;
+  --accent-hover: #1f384d;
+  --accent-soft: rgba(230, 239, 246, .84);
+  --accent-line: #6d899f;
+  --gold: #b88435;
+  --gold-border: rgba(198, 152, 76, .62);
+  --skill: #235375;
+  --ok-bg: rgba(230, 243, 236, .88);
+  --ok-border: #a7ccb8;
+  --ok-text: #1c5339;
+  --warn-bg: rgba(251, 242, 222, .88);
+  --warn-border: #d8bc82;
+  --warn-text: #734c12;
+  --danger-bg: rgba(251, 233, 231, .90);
+  --danger-border: #dfb0a8;
+  --danger-text: #8e2820;
+  --shadow-sm: 0 2px 6px rgba(15, 27, 38, .08), 0 8px 20px rgba(15, 27, 38, .06);
+  --radius: 10px;
+  --radius-sm: 6px;
+  --mono: ui-monospace, "Cascadia Mono", "Consolas", "Liberation Mono", monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  font: 15px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  background-color: #2c3c4b;
+}
+
+.bg-layer,
+.bg-scrim {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bg-layer {
+  z-index: -2;
+  background-color: #2c3c4b;
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  transform: translateZ(0);
+}
+
+.bg-scrim {
+  z-index: -1;
+  background: radial-gradient(circle at 50% 45%, transparent 55%, rgba(12, 21, 30, .12) 100%);
+}
+
+.top-bar {
+  position: relative;
+  z-index: 1;
+  height: 4px;
+  background: linear-gradient(90deg, #1b2e40 0%, #335570 42%, #758a99 68%, #c79041 100%);
+}
+
+.page {
+  position: relative;
+  z-index: 1;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 1.35rem 1.25rem 3.5rem;
+}
+
+/* Header & Import */
+.hero {
+  display: grid;
+  gap: .85rem;
+  margin-bottom: .85rem;
+}
+
+.hero-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem 1.25rem;
+  padding: .7rem 1.1rem;
+  background: rgba(244, 248, 252, .26);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, .48);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.hero-title-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .25rem .9rem;
+  min-width: 0;
+}
+
+.hero-title {
+  margin: 0;
+  font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+  font-weight: 700;
+  letter-spacing: .04em;
+  color: #0f1c28;
+  text-shadow: 0 1px 10px rgba(248, 251, 255, .92), 0 0 2px rgba(255, 255, 255, .85);
+}
+
+.hero-sub {
+  margin: 0;
+  color: #1c2e3e;
+  font-size: .92rem;
+  font-weight: 500;
+  text-shadow: 0 1px 8px rgba(248, 251, 255, .9);
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+}
+
+.bg-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 2rem;
+  padding: 0 .75rem;
+  border: 1px solid rgba(44, 74, 98, .38);
+  border-radius: var(--radius-sm);
+  background: rgba(248, 251, 253, .58);
+  color: #172939;
+  font-size: .84rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+
+.bg-btn:hover {
+  background: rgba(255, 255, 255, .86);
+  border-color: var(--gold);
+  color: #0e1c28;
+}
+
+.bg-btn:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bg-btn input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.btn-compact {
+  height: 2rem;
+  padding: 0 .68rem;
+  font-size: .84rem;
+}
+
+.bg-hint {
+  font-size: .8rem;
+  color: #1c2e3e;
+  text-shadow: 0 1px 6px rgba(255, 255, 255, .88);
+}
+
+.import-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .85rem 1.25rem;
+  padding: .85rem 1.1rem;
+  background: rgba(244, 248, 252, .32);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, .50);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
+}
+
+.import-panel.is-dragover {
+  border-color: var(--gold);
+  background: rgba(235, 243, 249, .58);
+  box-shadow: 0 0 0 3px rgba(184, 132, 53, .24);
+}
+
+.import-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem 1rem;
+  min-width: 0;
+  flex: 1 1 24rem;
+}
+
+.file-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  padding: .5rem 1.05rem;
+  border: 1px solid var(--gold-border);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(180deg, #32536e 0%, #243f56 100%);
+  color: #f8fafc;
+  font-weight: 600;
+  font-size: .94rem;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(15, 28, 40, .24);
+  transition: background .15s ease, border-color .15s ease, transform .1s ease;
+}
+
+.file-btn:hover {
+  background: linear-gradient(180deg, #3a607e 0%, #2a4963 100%);
+  border-color: #d6a558;
+}
+
+.file-btn:focus-within {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.file-btn input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.file-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.file-name {
+  font-weight: 700;
+  color: #0f1c28;
+  word-break: break-all;
+  text-shadow: 0 1px 8px rgba(248, 251, 255, .92);
+}
+
+.file-hint {
+  font-size: .84rem;
+  font-weight: 500;
+  color: #1f3140;
+  text-shadow: 0 1px 8px rgba(248, 251, 255, .92);
+}
+
+.encoding-box {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: .88rem;
+  font-weight: 600;
+  color: #162838;
+  text-shadow: 0 1px 8px rgba(248, 251, 255, .9);
+  white-space: nowrap;
+}
+
+.encoding-box select {
+  min-width: 10.5rem;
+}
+
+/* Form controls */
+input, select, button {
+  font: inherit;
+  color: var(--ink);
+}
+
+input[type="search"], select {
+  height: 2.35rem;
+  padding: .3rem .65rem;
+  background: rgba(255, 255, 255, .72);
+  border: 1px solid rgba(44, 74, 98, .32);
+  border-radius: var(--radius-sm);
+  transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+
+input[type="search"]:focus, select:focus {
+  background: rgba(255, 255, 255, .94);
+}
+
+input[type="search"]:focus, select:focus, button:focus-visible, summary:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(44, 74, 98, .22);
+}
+
+button {
+  cursor: pointer;
+}
+
+/* Search & Filter Toolbar */
+.toolbar-wrap {
+  margin-bottom: 1rem;
+  z-index: 20;
+}
+
+@media (min-width: 48rem) {
+  .toolbar-wrap {
+    position: sticky;
+    top: 0;
+    padding-top: .5rem;
+  }
+}
+
+.toolbar {
+  background: rgba(244, 248, 252, .36);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, .52);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  padding: .8rem 1rem;
+  display: grid;
+  gap: .65rem;
+}
+
+.filter-grid {
+  display: grid;
+  grid-template-columns: minmax(14rem, 1.8fr) minmax(11rem, 1fr) minmax(10rem, .85fr) auto;
+  gap: .65rem;
+  align-items: end;
+}
+
+.field-control {
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+  min-width: 0;
+}
+
+.field-control > span {
+  font-size: .8rem;
+  font-weight: 700;
+  color: #162838;
+  text-shadow: 0 1px 8px rgba(248, 251, 255, .9);
+  letter-spacing: .02em;
+}
+
+.field-control input,
+.field-control select {
+  width: 100%;
+  min-width: 0;
+}
+
+.btn-ghost {
+  height: 2.35rem;
+  padding: 0 .85rem;
+  border: 1px solid rgba(44, 74, 98, .38);
+  border-radius: var(--radius-sm);
+  background: rgba(248, 251, 253, .58);
+  color: #172939;
+  font-size: .88rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, .86);
+  border-color: var(--gold);
+  color: #0e1c28;
+}
+
+.btn-ghost:disabled {
+  opacity: .52;
+  cursor: default;
+}
+
+.status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .45rem .85rem;
+  padding-top: .5rem;
+  border-top: 1px solid rgba(255, 255, 255, .42);
+  font-size: .88rem;
+  font-weight: 600;
+  color: #162736;
+  text-shadow: 0 1px 8px rgba(248, 251, 255, .9);
+}
+
+#status {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem .7rem;
+}
+
+.status-loading {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.status-error {
+  color: var(--danger-text);
+  font-weight: 700;
+}
+
+.legacy-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .16rem .6rem;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
+  font-size: .82rem;
+  font-weight: 600;
+  text-shadow: none;
+}
+
+/* Results & Empty States */
+#results {
+  display: grid;
+  gap: 1rem;
+}
+
+.empty-state {
+  padding: 1.2rem 1.35rem;
+  text-align: center;
+  background: rgba(244, 248, 252, .24);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  border: 1px dashed rgba(255, 255, 255, .56);
+  border-radius: var(--radius);
+  color: #152533;
+  box-shadow: var(--shadow-sm);
+}
+
+.empty-state h2 {
+  margin: 0 0 .25rem;
+  font-size: 1.05rem;
+  color: #0e1c28;
+  text-shadow: 0 1px 10px rgba(248, 251, 255, .94);
+}
+
+.empty-state p {
+  margin: 0;
+  font-size: .9rem;
+  font-weight: 500;
+  color: #1e3140;
+  text-shadow: 0 1px 8px rgba(248, 251, 255, .92);
+}
+
+.empty-state .btn-ghost {
+  margin-top: .8rem;
+}
+
+/* Record Card */
+.record-card {
+  background: rgba(248, 250, 252, .78);
+  border: 1px solid rgba(255, 255, 255, .58);
+  border-left: 4px solid var(--accent-line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  padding: 1.05rem 1.2rem;
+  display: grid;
+  gap: .75rem;
+}
+
+.record-card--winner {
+  border-left-color: var(--accent);
+}
+
+.record-card--overridden {
+  border-left-color: var(--gold);
+}
+
+.record-card--deleted {
+  border-left-color: #b44b42;
+  background: linear-gradient(180deg, rgba(252, 243, 242, .84) 0%, rgba(248, 250, 252, .78) 4.5rem);
+}
+
+.record-head {
+  display: grid;
+  gap: .45rem;
+}
+
+.record-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .65rem;
+}
+
+.record-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #16231e;
+  overflow-wrap: anywhere;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .14rem .55rem;
+  border-radius: 999px;
+  font-size: .78rem;
+  font-weight: 600;
+  line-height: 1.45;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.badge--winner {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-text);
+}
+
+.badge--overridden {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-text);
+}
+
+.badge--deleted {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+
+.record-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .3rem .5rem;
+  font-size: .82rem;
+  color: var(--ink-secondary);
+}
+
+.meta-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: .1rem .45rem;
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-soft);
+  font-family: var(--mono);
+  font-size: .79rem;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.meta-chip--type {
+  font-family: inherit;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: rgba(114, 146, 173, .55);
+}
+
+.record-desc {
+  margin: .1rem 0 0;
+  color: var(--ink-secondary);
+  font-size: .93rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.version-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .3rem .45rem;
+  padding: .5rem .7rem;
+  border-radius: var(--radius-sm);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
+  font-size: .84rem;
+}
+
+.version-strip-label {
+  font-weight: 600;
+}
+
+.version-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: .08rem .42rem;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, .7);
+  border: 1px solid rgba(122, 84, 21, .22);
+  font-family: var(--mono);
+  font-size: .78rem;
+  color: #5c4012;
+  overflow-wrap: anywhere;
+}
+
+.version-pill--current {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+/* NPC Notes & Sections */
+.npc-notes {
+  margin: 0;
+  padding: .48rem .75rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-soft);
+  color: var(--ink-muted);
+  font-size: .82rem;
+  line-height: 1.5;
+}
+
+.npc-section {
+  display: grid;
+  gap: .35rem;
+}
+
+.npc-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .32rem .6rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border-left: 3px solid var(--accent);
+}
+
+.npc-section-head h3 {
+  margin: 0;
+  font-size: .94rem;
+  font-weight: 700;
+  color: #1b3129;
+  letter-spacing: .02em;
+}
+
+.section-count {
+  font-family: var(--mono);
+  font-size: .78rem;
+  color: var(--ink-muted);
+}
+
+.section-empty {
+  margin: 0;
+  padding: .35rem .6rem;
+  color: var(--ink-muted);
+  font-size: .86rem;
+}
+
+.npc-fields {
+  margin: 0;
+  display: block;
+}
+
+.perk-group {
+  margin-top: .6rem;
+  padding: .22rem .45rem .3rem;
+  border: 1px solid rgba(110, 136, 158, .52);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, .44);
+}
+
+.perk-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: .16rem .45rem .26rem;
+  margin-bottom: .1rem;
+  border-bottom: 1px dashed var(--border-soft);
+  font-size: .78rem;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: .03em;
+}
+
+.npc-item {
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.npc-item:last-child {
+  border-bottom: none;
+}
+
+.npc-row {
+  display: grid;
+  grid-template-columns: minmax(13rem, 1.05fr) minmax(15rem, 1.3fr) minmax(13rem, 1.2fr);
+  gap: .35rem 1rem;
+  align-items: baseline;
+  padding: .46rem .5rem;
+  line-height: 1.48;
+  border-radius: 4px;
+  transition: background-color .1s ease;
+}
+
+.npc-row:hover {
+  background: var(--surface-hover);
+}
+
+.npc-row--wide-val {
+  grid-template-columns: minmax(13rem, 1.05fr) minmax(0, 2.5fr);
+}
+
+.npc-row dt {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .15rem .45rem;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.label-main {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.label-path {
+  font-weight: 500;
+  font-size: .9rem;
+  color: var(--ink-secondary);
+}
+
+.label-en {
+  font-family: var(--mono);
+  font-size: .77rem;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+.skill-name {
+  color: var(--skill);
+  font-weight: 700;
+}
+
+.npc-row dd {
+  margin: 0;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  color: #16241f;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.val-en {
+  font-family: var(--mono);
+  font-size: .82em;
+  font-weight: 400;
+  color: var(--ink-muted);
+  margin-left: .22rem;
+}
+
+.npc-row .range {
+  min-width: 0;
+  color: var(--ink-muted);
+  font-size: .82rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* Linked Record & Details */
+.linked-wrap {
+  padding: 0 .5rem .55rem 1rem;
+}
+
+.linked-note {
+  display: inline-block;
+  padding: .15rem .5rem;
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  color: var(--ink-muted);
+  font-size: .82rem;
+}
+
+details.detail-box {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+}
+
+details.detail-box--linked {
+  border-left: 3px solid var(--accent);
+  background: rgba(235, 242, 248, .72);
+}
+
+details.detail-box > summary {
+  padding: .42rem .7rem;
+  font-size: .86rem;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  user-select: none;
+}
+
+details.detail-box > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.detail-box > summary::before {
+  content: '▸';
+  display: inline-block;
+  font-size: .82rem;
+  transition: transform .15s ease;
+}
+
+details.detail-box[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+details.detail-box > summary:hover {
+  background: rgba(44, 74, 98, .08);
+}
+
+.detail-body {
+  padding: .55rem .8rem .75rem;
+  border-top: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, .74);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+}
+
+.detail-desc {
+  margin: 0 0 .55rem;
+  padding-bottom: .45rem;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--ink-secondary);
+  font-size: .88rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.raw-dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(14rem, 1.15fr) minmax(0, 1.85fr);
+  gap: .28rem 1rem;
+  font-size: .84rem;
+  overflow-wrap: anywhere;
+}
+
+.raw-dl dt {
+  font-family: var(--mono);
+  font-size: .79rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  padding: .2rem 0;
+  border-bottom: 1px solid #edf0ec;
+}
+
+.raw-dl dd {
+  margin: 0;
+  color: var(--ink);
+  padding: .2rem 0;
+  border-bottom: 1px solid #edf0ec;
+}
+
+/* Footer Pagination */
+.pager {
+  margin-top: 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .75rem;
+}
+
+.pager .btn-ghost {
+  background: rgba(248, 251, 253, .66);
+}
+
+.btn-primary {
+  padding: .58rem 1.35rem;
+  border: 1px solid var(--gold-border);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(180deg, #32536e 0%, #243f56 100%);
+  color: #f8fafc;
+  font-weight: 600;
+  font-size: .92rem;
+  box-shadow: 0 2px 6px rgba(15, 28, 40, .24);
+  transition: background .15s ease, border-color .15s ease;
+}
+
+.btn-primary:hover {
+  background: linear-gradient(180deg, #3a607e 0%, #2a4963 100%);
+  border-color: #d6a558;
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 58rem) {
+  .filter-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .field-control--query {
+    grid-column: 1 / -1;
+  }
+  .filter-reset-cell {
+    grid-column: 1 / -1;
+  }
+  .filter-reset-cell .btn-ghost {
+    width: 100%;
+  }
+}
+
+@media (max-width: 48rem) {
+  .page {
+    padding: 1rem .75rem 2.5rem;
+  }
+  .import-panel {
+    padding: .85rem .9rem;
+  }
+  .encoding-box {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .record-card {
+    padding: .9rem .85rem;
+  }
+  .npc-row,
+  .npc-row--wide-val {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .25rem .75rem;
+    padding: .55rem .3rem;
+  }
+  .npc-row--wide-val dd {
+    grid-column: 1 / -1;
+    padding-top: .1rem;
+  }
+  .npc-row .range {
+    grid-column: 1 / -1;
+    font-size: .8rem;
+  }
+  .linked-wrap {
+    padding: 0 .25rem .55rem .5rem;
+  }
+  .raw-dl {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .raw-dl dt {
+    border-bottom: none;
+    padding-bottom: .05rem;
+    padding-top: .35rem;
+  }
+  .raw-dl dd {
+    padding-top: 0;
+    padding-bottom: .35rem;
+    padding-left: .65rem;
+  }
+}
+
+@media (max-width: 32rem) {
+  .filter-grid {
+    grid-template-columns: 1fr;
+  }
+  .npc-row {
+    grid-template-columns: 1fr;
+  }
+}
+</style>
+</head>
+<body>
+<div id="bgLayer" class="bg-layer" aria-hidden="true"></div>
+<div class="bg-scrim" aria-hidden="true"></div>
+<div class="top-bar" aria-hidden="true"></div>
+<div class="page">
+  <header class="hero">
+    <div class="hero-head">
+      <div class="hero-title-wrap">
+        <h1 class="hero-title">Skyrim SE 机制记录查看器</h1>
+        <p class="hero-sub">离线本地读取 SSEEdit 导出文本，只读浏览不修改插件。</p>
+      </div>
+      <div class="hero-actions">
+        <label class="bg-btn" title="选择本地图片作为固定网页背景（不修改原图）">
+          <span>更换背景图</span>
+          <input id="bgFile" type="file" accept="image/*">
+        </label>
+        <button id="bgReset" class="btn-ghost btn-compact" type="button" hidden>恢复默认</button>
+        <span id="bgHint" class="bg-hint" hidden></span>
+      </div>
+    </div>
+
+    <section id="importPanel" class="import-panel" aria-label="导入导出文件">
+      <div class="import-main">
+        <label class="file-btn">
+          <span>选择导出文件</span>
+          <input id="file" type="file" accept=".txt,.tsv">
+        </label>
+        <div class="file-meta">
+          <span id="fileName" class="file-name">未选择文件</span>
+          <span id="fileHint" class="file-hint">点击左侧按钮或将 mechanics-export.txt 拖放到此处</span>
+        </div>
+      </div>
+      <label class="encoding-box">
+        <span>备用文本编码</span>
+        <select id="encoding">
+          <option value="gbk">简体中文 Windows</option>
+          <option value="windows-1252">西欧 Windows</option>
+          <option value="windows-1251">西里尔 Windows</option>
+          <option value="shift_jis">日语 Windows</option>
+        </select>
+      </label>
+    </section>
+  </header>
+
+  <section class="toolbar-wrap" aria-label="搜索与筛选">
+    <div class="toolbar">
+      <div class="filter-grid">
+        <label class="field-control field-control--query">
+          <span>搜索关键词</span>
+          <input id="query" type="search" placeholder="名称、描述、EditorID 或 FormID" autocomplete="off">
+        </label>
+        <label class="field-control">
+          <span>来源插件</span>
+          <select id="plugin"><option value="">全部插件</option></select>
+        </label>
+        <label class="field-control">
+          <span>记录类型</span>
+          <select id="signature">
+            <option value="">全部类型</option>
+            <option value="NPC_">NPC</option>
+            <option value="SPEL">法术及能力</option>
+            <option value="CSTY">战斗风格</option>
+            <option value="PERK">专长</option>
+            <option value="AVIF">角色属性及技能树</option>
+            <option value="IDLE">动作记录</option>
+          </select>
+        </label>
+        <div class="filter-reset-cell">
+          <button id="resetFilters" class="btn-ghost" type="button" disabled>清空筛选</button>
+        </div>
+      </div>
+
+      <div class="status-bar">
+        <p id="status" role="status">请选择导出文件。</p>
+      </div>
+    </div>
+  </section>
+
+  <main id="results" aria-live="polite"></main>
+
+  <div class="pager">
+    <button id="more" class="btn-primary" type="button" hidden>显示更多</button>
+    <button id="toTop" class="btn-ghost" type="button" hidden>返回顶部</button>
+  </div>
+</div>
+
+<script>
+const bgLayer = document.querySelector('#bgLayer');
+const bgFileInput = document.querySelector('#bgFile');
+const bgResetBtn = document.querySelector('#bgReset');
+const bgHint = document.querySelector('#bgHint');
+const fileInput = document.querySelector('#file');
+const importPanel = document.querySelector('#importPanel');
+const fileNameEl = document.querySelector('#fileName');
+const fileHintEl = document.querySelector('#fileHint');
+const encoding = document.querySelector('#encoding');
+const query = document.querySelector('#query');
+const plugin = document.querySelector('#plugin');
+const signature = document.querySelector('#signature');
+const resetFiltersBtn = document.querySelector('#resetFilters');
+const status = document.querySelector('#status');
+const results = document.querySelector('#results');
+const more = document.querySelector('#more');
+const toTop = document.querySelector('#toTop');
+const pageSize = 50;
+
+let records = [], byForm = new Map(), matches = [], shown = 0, importNumber = 0, legacyExport = false;
+let activeFile = null;
+let filterTimer = 0;
+
+const typeLabels = {
+  NPC_: 'NPC',
+  SPEL: '法术及能力',
+  CSTY: '战斗风格',
+  PERK: '专长',
+  AVIF: '角色属性及技能树',
+  IDLE: '动作记录'
+};
+
+class EncodingError extends Error {}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function recordFieldKind(path) {
+  if (path === '/@WinningOverride') return 'winner';
+  if (/^\/\d+:FULL - Name$/.test(path)) return 'name';
+  if (/^\/\d+:DESC - Description$/.test(path)) return 'description';
+  if (/^\/\d+:Record Header\/\d+:FormID$/.test(path)) return 'loadedForm';
+  if (/^\/\d+:Record Header\/\d+:Record Flags\/\d+:Deleted$/.test(path)) return 'deleted';
+  return '';
+}
+
+async function parseExport(file, decoder, isCurrent) {
+  const parsed = [];
+  const paths = new Map();
+  const index = new Map();
+  let record, firstLine = true, versioned = false, complete = false;
+
+  function finishRecord() {
+    if (!record) return;
+    if (versioned && (record.winner === undefined || !record.loadedForm)) {
+      throw new Error('导出不完整，记录缺少 FormID 或覆盖标记。');
+    }
+    record.search = [record.name, record.description, record.editor, record.form, record.loadedForm].join(' ').toLowerCase();
+    parsed.push(record);
+    if (record.loadedForm) {
+      const key = `${record.type}:${record.loadedForm}`;
+      if (!index.has(key)) index.set(key, []);
+      index.get(key).push(record);
+    }
+  }
+
+  function readLine(line) {
+    if (firstLine) {
+      firstLine = false;
+      if (line.startsWith('@MECHANICS')) {
+        if (line !== '@MECHANICS\t1') throw new Error('无法读取此导出格式版本。');
+        versioned = true;
+        return;
+      }
+    }
+    if (complete) throw new Error('导出不完整，结束标记后还有数据。');
+    if (versioned && line.startsWith('@END\t')) {
+      finishRecord();
+      record = undefined;
+      if (line !== `@END\t${parsed.length}`) throw new Error('导出不完整，记录数与结束标记不符。');
+      complete = true;
+      return;
+    }
+    if (line.startsWith('@RECORD\t')) {
+      finishRecord();
+      const [, source, type, form, editor] = line.split('\t');
+      if (!source || !type || !/^[0-9a-f]{8}$/i.test(form)) throw new Error('记录表头不完整。');
+      record = { source, type, form, editor, fields: [], name: '', description: '', loadedForm: '', deleted: false };
+    } else if (record && line.startsWith('/') && line.includes('\t')) {
+      const split = line.indexOf('\t');
+      const path = line.slice(0, split);
+      const value = line.slice(split + 1);
+      let field = paths.get(path);
+      if (!field) {
+        field = { path, kind: recordFieldKind(path) };
+        paths.set(path, field);
+      }
+      record.fields.push([field.path, value]);
+      if (field.kind === 'winner' && /^[01]$/.test(value)) record.winner = value === '1';
+      else if (field.kind === 'name' && !value.startsWith('<Error:')) record.name = value;
+      else if (field.kind === 'description') record.description = value;
+      else if (field.kind === 'loadedForm') {
+        record.loadedForm = value.match(/\[[A-Z0-9_]{4}:([0-9A-F]{8})\]\s*$/i)?.[1].toUpperCase() || '';
+      } else if (field.kind === 'deleted') record.deleted = value === '1';
+    } else if (versioned) {
+      throw new Error('导出不完整，发现无法识别的行。');
+    }
+  }
+
+  const reader = file.stream().pipeThrough(decoder).getReader();
+  let remainder = '';
+  try {
+    while (isCurrent()) {
+      const chunk = await reader.read().catch(error => {
+        if (error instanceof TypeError) throw new EncodingError(error.message);
+        throw error;
+      });
+      if (!isCurrent()) return;
+      if (chunk.done) break;
+      const text = remainder + chunk.value;
+      let start = 0;
+      for (let end = text.indexOf('\n'); end !== -1; end = text.indexOf('\n', start)) {
+        const lineEnd = text[end - 1] === '\r' ? end - 1 : end;
+        readLine(text.slice(start, lineEnd));
+        start = end + 1;
+      }
+      remainder = text.slice(start);
+    }
+    if (!isCurrent()) return;
+    if (remainder && !versioned && !remainder.startsWith('@MECHANICS')) readLine(remainder);
+    if ((!versioned && remainder.startsWith('@MECHANICS')) || (versioned && (!complete || remainder))) {
+      throw new Error('导出不完整，缺少完整的结束标记。');
+    }
+    finishRecord();
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  for (const versions of index.values()) {
+    const removed = versions.find(item => item.deleted && item.winner);
+    if (removed) removed.search += ' ' + versions.filter(item => item !== removed).map(item => item.search).join(' ');
+  }
+  return { records: parsed, byForm: index, legacy: !versioned };
+}
+
+function appendText(parent, tag, text, className) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  if (className) element.className = className;
+  parent.append(element);
+  return element;
+}
+
+const fieldTranslations = {
+  'Health': '\u751f\u547d', 'Magicka': '\u9b54\u529b', 'Stamina': '\u8010\u529b',
+  'Level': '\u7b49\u7ea7', 'Health Offset': '\u751f\u547d\u504f\u79fb\u503c',
+  'Magicka Offset': '\u9b54\u529b\u504f\u79fb\u503c', 'Stamina Offset': '\u8010\u529b\u504f\u79fb\u503c',
+  'Calc min level': '\u6700\u4f4e\u7b49\u7ea7', 'Calc max level': '\u6700\u9ad8\u7b49\u7ea7',
+  'Speed Multiplier': '\u901f\u5ea6\u500d\u7387', 'Combat Style': '\u6218\u6597\u98ce\u683c',
+  'Aggression': '\u653b\u51fb\u6027', 'Confidence': '\u81ea\u4fe1\u7a0b\u5ea6',
+  'Assistance': '\u63f4\u52a9\u503e\u5411', 'PRKZ - Perk Count': '\u4e13\u957f\u6570\u91cf',
+  'SPCT - Count': '\u6cd5\u672f\u4e0e\u80fd\u529b\u6570\u91cf'
+};
+
+const acbsTranslations = {
+  'Female': '女性', 'Auto-calc stats': '自动计算属性', 'Unique': '唯一角色',
+  'PC Level Mult': '等级随玩家变化', 'Essential': '关键角色', 'Protected': '受保护',
+  'Respawn': '重生', 'Is Ghost': '幽灵', 'Invulnerable': '无敌', 'Summonable': '可召唤',
+  "Doesn't bleed": '不会流血', 'Opposite Gender Anims': '使用异性动画',
+  'Use Traits': '继承特征', 'Use Stats': '继承属性', 'Use Factions': '继承阵营',
+  'Use Spell List': '继承法术列表', 'Use Inventory': '继承物品栏',
+  'Use AI Data': '继承 AI 数据', 'Use AI Packages': '继承 AI 包',
+  'Use Def Pack List': '继承默认包列表', 'Use Attack Data': '继承攻击数据',
+  'Use Keywords': '继承关键词', 'Use Script': '继承脚本', 'Use Base Data': '继承基础数据',
+  'Template Flags': '模板标记', 'Bleedout Override': '濒死阈值覆盖',
+  'Disposition Base (unused)': '基础好感度（未使用）'
+};
+
+const skillTranslations = {
+  OneHanded: '单手武器', TwoHanded: '双手武器', Marksman: '箭术', Block: '格挡',
+  Smithing: '锻造', HeavyArmor: '重甲', LightArmor: '轻甲', Pickpocket: '扒窃',
+  Lockpicking: '开锁', Sneak: '潜行', Alchemy: '炼金', Speechcraft: '口才',
+  Alteration: '变化系', Conjuration: '召唤系', Destruction: '毁灭系',
+  Illusion: '幻术系', Restoration: '恢复系', Enchanting: '附魔'
+};
+
+const aiTranslations = {
+  'Energy Level': '精力水平', 'Responsibility': '犯罪责任倾向', 'Mood': '情绪',
+  'Aggro Radius Behavior': '使用警戒范围行为', 'Warn': '警告距离',
+  'Warn/Attack': '警告／攻击距离', 'Attack': '攻击距离', 'Unused': '未使用'
+};
+
+function fieldLabelParts(path) {
+  const parts = path.replace(/\/\d+:/g, ' / ').slice(3).split(' / ');
+  const last = parts[parts.length - 1];
+  if (parts.includes('ACBS - Configuration') && acbsTranslations[last]) {
+    return { primary: acbsTranslations[last], english: last };
+  }
+  const skill = last.match(/^Skill #\d+ \(([^)]+)\)$/);
+  if (skill && skillTranslations[skill[1]]) {
+    const kind = parts.includes('Skill Offsets') ? '技能偏移值' : '技能数值';
+    return { skillPrefix: `${kind} · `, skillName: skillTranslations[skill[1]], english: last };
+  }
+  if (parts.includes('AIDT - AI Data') && aiTranslations[last]) {
+    return { primary: aiTranslations[last], english: last };
+  }
+  const translated = fieldTranslations[last] || (last === 'ZNAM - Combat Style' ? fieldTranslations['Combat Style'] : '');
+  if (translated) return { primary: translated, english: last };
+  return { fallback: parts.join(' / ') };
+}
+
+function fieldRange(path) {
+  const last = path.split('/').pop().replace(/^\d+:/, '');
+  if (path.includes('ACBS - Configuration') && (path.includes(':Flags/') || path.includes(':Template Flags/'))) return '可选：开启 / 关闭';
+  if (path.includes('ACBS - Configuration')) {
+    const signed = ['Magicka Offset', 'Stamina Offset', 'Health Offset', 'Disposition Base (unused)'];
+    const unsigned = ['Calc min level', 'Calc max level', 'Speed Multiplier', 'Bleedout Override'];
+    if (signed.includes(last)) return '存储范围：−32768～32767';
+    if (unsigned.includes(last)) return '存储范围：0～65535';
+    if (last === 'Level') return 'PC Level Mult 关闭时为固定等级；开启时为玩家等级倍率，1.0 表示同等级；上下限见 Calc min/max level，有效范围待核实';
+  }
+  if (path.includes('DNAM - Player Skills')) {
+    if (/^Skill #\d+ \([^)]+\)$/.test(last)) return '存储范围：0～255';
+    if (['Health', 'Magicka', 'Stamina'].includes(last)) return '存储范围：0～65535；记录值不一定等于游戏实时值';
+    if (last === 'Geared up weapons') return '存储范围：0～255';
+  }
+  if (path.includes('AIDT - AI Data')) {
+    const options = {
+      'Aggression': '不主动攻击 / 主动攻击 / 高度主动攻击 / 狂暴攻击',
+      'Confidence': '胆怯 / 谨慎 / 普通 / 勇敢 / 鲁莽',
+      'Responsibility': '不犯罪 / 仅财产犯罪 / 对敌人使用暴力 / 任何犯罪',
+      'Assistance': '不援助 / 援助盟友 / 援助朋友和盟友',
+      'Mood': '中立 / 愤怒 / 厌恶 / 恐惧 / 高兴 / 困惑 / 悲伤 / 惊讶',
+      'Aggro Radius Behavior': '是 / 否'
+    };
+    if (options[last]) return '可选：' + options[last];
+    if (last === 'Energy Level') return '存储范围：0～255；实际有效范围待核实';
+    if (['Warn', 'Warn/Attack', 'Attack'].includes(last)) return '存储范围：0～4294967295；与 Aggro Radius Behavior 相关，实际有效范围待核实';
+  }
+  if (path.includes('ACBS - Configuration') || path.includes('DNAM - Player Skills') || path.includes('AIDT - AI Data')) return '范围：待核实';
+  return '';
+}
+
+function fieldValue(path, value) {
+  if (!path.includes('AIDT - AI Data')) return value;
+  const translations = {
+    'Unaggressive': '不主动攻击', 'Aggressive': '主动攻击', 'Very Aggressive': '高度主动攻击', 'Frenzied': '狂暴攻击',
+    'Cowardly': '胆怯', 'Cautious': '谨慎', 'Average': '普通', 'Brave': '勇敢', 'Foolhardy': '鲁莽',
+    'Helps Nobody': '不援助', 'Helps Allies': '援助盟友', 'Helps Friends and Allies': '援助朋友和盟友',
+    'No crime': '不犯罪', 'Any crime': '任何犯罪', 'Property crime only': '仅财产犯罪', 'Violence against enemies': '对敌人使用暴力',
+    'Neutral': '中立', 'Angry': '愤怒', 'Happy': '高兴', 'Sad': '悲伤', 'Fear': '恐惧', 'Disgusted': '厌恶', 'Puzzled': '困惑', 'Surprised': '惊讶',
+    'True': '是', 'False': '否'
+  };
+  return translations[value] ? `${translations[value]} (${value})` : value;
+}
+
+function appendFieldValue(dd, path, value) {
+  const formatted = fieldValue(path, value);
+  if (path.includes('AIDT - AI Data')) {
+    const match = formatted.match(/^(.+?) (\([^)]+\))$/);
+    if (match) {
+      dd.append(document.createTextNode(match[1]));
+      appendText(dd, 'span', match[2], 'val-en');
+      return;
+    }
+  }
+  dd.textContent = formatted;
+}
+
+function appendLinkedRecord(parent, value) {
+  const ref = value.match(/\[(PERK|SPEL|CSTY):([0-9A-F]{8})\]/i);
+  if (!ref) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'linked-wrap';
+  const candidates = byForm.get(`${ref[1]}:${ref[2]}`.toUpperCase()) || [];
+  const linked = candidates.find(item => item.winner) || (candidates.length === 1 && candidates[0].winner !== false ? candidates[0] : null);
+  if (!linked) {
+    if (candidates.length) appendText(wrap, 'span', '无法从此导出确定关联记录的最终覆盖。', 'linked-note');
+    else appendText(wrap, 'span', '关联记录未包含在导出文件中。', 'linked-note');
+    parent.append(wrap);
+    return;
+  }
+  if (linked.deleted) {
+    appendText(wrap, 'span', `关联记录已在 ${linked.source} 中删除。`, 'linked-note');
+    parent.append(wrap);
+    return;
+  }
+  const details = document.createElement('details');
+  details.className = 'detail-box detail-box--linked';
+  const linkedLabel = linked.name || linked.editor || linked.form;
+  appendText(details, 'summary', `查看关联记录 · ${linked.source}${linkedLabel ? ' · ' + linkedLabel : ''}`);
+  details.addEventListener('toggle', () => {
+    if (!details.open || details.querySelector('.detail-body')) return;
+    const body = document.createElement('div');
+    body.className = 'detail-body';
+    if (linked.description) appendText(body, 'p', linked.description, 'detail-desc');
+    const list = document.createElement('dl');
+    list.className = 'raw-dl';
+    for (const [path, field] of linked.fields) {
+      if (!field || path === '/@WinningOverride') continue;
+      appendText(list, 'dt', path.replace(/\/\d+:/g, ' / ').slice(3));
+      appendText(list, 'dd', field);
+    }
+    body.append(list);
+    details.append(body);
+  });
+  wrap.append(details);
+  parent.append(wrap);
+}
+
+function renderEmptyState(title, hint, showReset) {
+  const box = document.createElement('div');
+  box.className = 'empty-state';
+  appendText(box, 'h2', title);
+  appendText(box, 'p', hint);
+  if (showReset) {
+    const btn = appendText(box, 'button', '清空当前筛选', 'btn-ghost');
+    btn.type = 'button';
+    btn.addEventListener('click', resetFilters);
+  }
+  results.replaceChildren(box);
+}
+
+function updateResetButton() {
+  resetFiltersBtn.disabled = !(query.value.trim() || plugin.value || signature.value);
+}
+
+function renderStatus(text, options = {}) {
+  status.replaceChildren();
+  const main = appendText(status, 'span', text, options.className || '');
+  if (options.showLegacy && legacyExport) {
+    appendText(status, 'span', '旧版导出，无法验证文件是否完整。', 'legacy-banner');
+  }
+  return main;
+}
+
+function renderMore() {
+  const fragment = document.createDocumentFragment();
+  for (const record of matches.slice(shown, shown + pageSize)) {
+    const article = document.createElement('article');
+    let cardState = '';
+    if (record.deleted) cardState = ' record-card--deleted';
+    else if (record.type === 'NPC_' && record.winner === true) cardState = ' record-card--winner';
+    else if (record.type === 'NPC_' && record.winner === false) cardState = ' record-card--overridden';
+    article.className = 'record-card' + cardState;
+
+    const head = document.createElement('div');
+    head.className = 'record-head';
+
+    const titleRow = document.createElement('div');
+    titleRow.className = 'record-title-row';
+    appendText(titleRow, 'h2', record.name || record.editor || record.form, 'record-title');
+
+    if (record.deleted) {
+      appendText(titleRow, 'span', record.winner ? '最终覆盖已删除此记录' : '此插件版本已删除记录', 'badge badge--deleted');
+    } else if (record.type === 'NPC_' && record.winner !== undefined) {
+      appendText(
+        titleRow,
+        'span',
+        record.winner ? '当前加载中的最终覆盖' : '已被后续插件覆盖',
+        record.winner ? 'badge badge--winner' : 'badge badge--overridden'
+      );
+    }
+    head.append(titleRow);
+
+    const meta = document.createElement('div');
+    meta.className = 'record-meta';
+    appendText(meta, 'span', record.source, 'meta-chip');
+    appendText(meta, 'span', typeLabels[record.type] ? `${typeLabels[record.type]} (${record.type})` : record.type, 'meta-chip meta-chip--type');
+    if (record.editor) appendText(meta, 'span', record.editor, 'meta-chip');
+    appendText(meta, 'span', `文件内 ${record.form}`, 'meta-chip');
+    if (record.loadedForm) appendText(meta, 'span', `导出会话 ${record.loadedForm}`, 'meta-chip');
+    head.append(meta);
+
+    if (record.description) appendText(head, 'p', record.description, 'record-desc');
+
+    if (record.type === 'NPC_') {
+      const versions = byForm.get(`${record.type}:${record.loadedForm}`) || [];
+      if (versions.length > 1) {
+        const strip = document.createElement('div');
+        strip.className = 'version-strip';
+        appendText(strip, 'span', `同一 NPC 已导出 ${versions.length} 个插件版本：`, 'version-strip-label');
+        for (const item of versions) {
+          const tag = item.source + (item.deleted ? ' [已删除]' : item.winner ? ' [最终]' : '');
+          appendText(strip, 'span', tag, item === record ? 'version-pill version-pill--current' : 'version-pill');
+        }
+        if (record.winner === undefined) {
+          appendText(strip, 'span', '最终覆盖顺序需要在 SSEEdit 中核对。');
+        }
+        head.append(strip);
+      }
+    }
+
+    article.append(head);
+
+    if (record.type === 'NPC_' && !record.deleted) {
+      const sections = [
+        ['属性与等级', /:(ACBS - Configuration|DNAM - Player Skills)\//],
+        ['专长与数量', /:(PRKZ - Perk Count|Perks)/],
+        ['法术与数量', /:(SPCT - Count|Actor Effects)/],
+        ['战斗设定', /:(AIDT - AI Data|ZNAM - Combat Style)/]
+      ];
+      appendText(
+        article,
+        'p',
+        '当前插件版本，模板继承及游戏内变化需要另行核对。存储范围表示字段能够保存的数值，不代表游戏中的有效范围或建议值。',
+        'npc-notes'
+      );
+
+      for (const [title, pattern] of sections) {
+        const group = record.fields.filter(([path, value]) => value && pattern.test(path));
+        const sectionEl = document.createElement('section');
+        sectionEl.className = 'npc-section';
+
+        const secHead = document.createElement('div');
+        secHead.className = 'npc-section-head';
+        appendText(secHead, 'h3', title);
+        appendText(secHead, 'span', `${group.length} 项`, 'section-count');
+        sectionEl.append(secHead);
+
+        if (!group.length) {
+          appendText(sectionEl, 'p', '此记录未导出该字段。', 'section-empty');
+          article.append(sectionEl);
+          continue;
+        }
+
+        const list = document.createElement('dl');
+        list.className = 'npc-fields';
+
+        function buildNpcItem(path, value) {
+          const itemWrap = document.createElement('div');
+          itemWrap.className = 'npc-item';
+
+          const range = fieldRange(path);
+          const isLinkedField = path.includes(':Perks/') || path.includes(':Actor Effects/') || path.includes(':ZNAM - Combat Style');
+          const row = document.createElement('div');
+          row.className = (!range && isLinkedField) ? 'npc-row npc-row--wide-val' : 'npc-row';
+
+          const parts = fieldLabelParts(path);
+          const term = document.createElement('dt');
+          if (parts.skillName) {
+            const main = document.createElement('span');
+            main.className = 'label-main';
+            main.append(document.createTextNode(parts.skillPrefix));
+            appendText(main, 'span', parts.skillName, 'skill-name');
+            term.append(main);
+            appendText(term, 'span', `(${parts.english})`, 'label-en');
+          } else if (parts.primary) {
+            appendText(term, 'span', parts.primary, 'label-main');
+            appendText(term, 'span', `(${parts.english})`, 'label-en');
+          } else {
+            appendText(term, 'span', parts.fallback, 'label-path');
+          }
+          row.append(term);
+
+          const dd = document.createElement('dd');
+          appendFieldValue(dd, path, value);
+          row.append(dd);
+          if (range || !isLinkedField) {
+            appendText(row, 'span', range, 'range');
+          }
+          itemWrap.append(row);
+
+          if (isLinkedField) appendLinkedRecord(itemWrap, value);
+          return itemWrap;
+        }
+
+        if (title === '专长与数量') {
+          let currentPerkKey = null;
+          let currentPerkBox = null;
+          let perkOrder = 0;
+          for (const [path, value] of group) {
+            const perkMatch = path.match(/:Perks\/(\d+):PRKR - Perk\//);
+            if (perkMatch) {
+              const key = perkMatch[1];
+              if (key !== currentPerkKey) {
+                currentPerkKey = key;
+                perkOrder += 1;
+                currentPerkBox = document.createElement('div');
+                currentPerkBox.className = 'perk-group';
+                const head = document.createElement('div');
+                head.className = 'perk-group-head';
+                appendText(head, 'span', `专长 #${perkOrder}`);
+                currentPerkBox.append(head);
+                list.append(currentPerkBox);
+              }
+              currentPerkBox.append(buildNpcItem(path, value));
+            } else {
+              currentPerkKey = null;
+              currentPerkBox = null;
+              list.append(buildNpcItem(path, value));
+            }
+          }
+        } else {
+          for (const [path, value] of group) {
+            list.append(buildNpcItem(path, value));
+          }
+        }
+        sectionEl.append(list);
+        article.append(sectionEl);
+      }
+    }
+
+    const detail = document.createElement('details');
+    detail.className = 'detail-box';
+    appendText(detail, 'summary', '查看导出字段');
+    detail.addEventListener('toggle', () => {
+      if (!detail.open || detail.querySelector('.detail-body')) return;
+      const body = document.createElement('div');
+      body.className = 'detail-body';
+      const fields = document.createElement('dl');
+      fields.className = 'raw-dl';
+      for (const [path, value] of record.fields) {
+        if (!value) continue;
+        appendText(fields, 'dt', path.replace(/\/\d+:/g, ' / ').slice(3));
+        appendText(fields, 'dd', value);
+      }
+      body.append(fields);
+      detail.append(body);
+    });
+    article.append(detail);
+    fragment.append(article);
+  }
+  results.append(fragment);
+  shown = Math.min(shown + pageSize, matches.length);
+  more.hidden = shown >= matches.length;
+  if (!more.hidden) {
+    const remaining = matches.length - shown;
+    more.textContent = `显示更多（已显示 ${shown.toLocaleString()} / ${matches.length.toLocaleString()}，剩余 ${remaining.toLocaleString()} 条）`;
+  }
+  toTop.hidden = shown === 0;
+}
+
+function filterRecords() {
+  clearTimeout(filterTimer);
+  updateResetButton();
+  if (!records.length) {
+    matches = [];
+    shown = 0;
+    more.hidden = true;
+    toTop.hidden = true;
+    return;
+  }
+
+  const term = query.value.trim().toLowerCase();
+  const selectedPlugin = plugin.value;
+  const selectedSignature = signature.value;
+  matches = records.filter(item =>
+    (!selectedPlugin || item.source === selectedPlugin)
+    && (!selectedSignature || item.type === selectedSignature)
+    && (!term || item.search.includes(term))
+  );
+  matches.sort((a, b) => {
+    const priority = item => item.type === 'NPC_' && item.winner ? 0 : 1;
+    return priority(a) - priority(b);
+  });
+
+  renderStatus(
+    `找到 ${matches.length.toLocaleString()} 条，共导入 ${records.length.toLocaleString()} 条`,
+    { showLegacy: true }
+  );
+  results.replaceChildren();
+  shown = 0;
+  if (!matches.length) {
+    more.hidden = true;
+    toTop.hidden = true;
+    renderEmptyState(
+      '没有匹配的记录',
+      '可以尝试改用英文 EditorID、FormID，或放宽来源插件与记录类型筛选。',
+      true
+    );
+    return;
+  }
+  renderMore();
+}
+
+function scheduleFilter() {
+  clearTimeout(filterTimer);
+  updateResetButton();
+  filterTimer = setTimeout(filterRecords, 120);
+}
+
+function resetFilters() {
+  query.value = '';
+  plugin.value = '';
+  signature.value = '';
+  filterRecords();
+}
+
+async function loadFile(file) {
+  activeFile = file;
+  const number = ++importNumber;
+  const isCurrent = () => number === importNumber;
+  records = [];
+  byForm = new Map();
+  legacyExport = false;
+  plugin.replaceChildren(new Option('全部插件', ''));
+
+  fileNameEl.textContent = file.name;
+  fileHintEl.textContent = `${formatBytes(file.size)} · 正在本地解析…`;
+  renderStatus(`正在读取 ${file.name}（${formatBytes(file.size)}）…`, { className: 'status-loading' });
+  results.replaceChildren();
+  more.hidden = true;
+  toTop.hidden = true;
+
+  try {
+    const bytes = new Uint8Array(await file.slice(0, 3).arrayBuffer());
+    if (!isCurrent()) return;
+    let data;
+    if ((bytes[0] === 255 && bytes[1] === 254) || (bytes[0] === 254 && bytes[1] === 255)) {
+      data = await parseExport(file, new TextDecoderStream(bytes[0] === 255 ? 'utf-16le' : 'utf-16be'), isCurrent);
+    } else {
+      try {
+        data = await parseExport(file, new TextDecoderStream('utf-8', { fatal: true }), isCurrent);
+      } catch (error) {
+        if (!(error instanceof EncodingError) || (bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191)) throw error;
+        if (!isCurrent()) return;
+        data = await parseExport(file, new TextDecoderStream(encoding.value), isCurrent);
+      }
+    }
+    if (!isCurrent()) return;
+    if (!data.records.length) throw new Error('未找到记录。请选择配套脚本生成的文本。');
+    records = data.records;
+    byForm = data.byForm;
+    legacyExport = data.legacy;
+    const pluginNames = [...new Set(records.map(item => item.source))].sort();
+    for (const name of pluginNames) {
+      plugin.add(new Option(name, name));
+    }
+    fileHintEl.textContent = `${formatBytes(file.size)} · 已导入 ${records.length.toLocaleString()} 条记录，覆盖 ${pluginNames.length} 个插件`;
+    filterRecords();
+  } catch (error) {
+    if (isCurrent()) {
+      const msg = error instanceof EncodingError ? '无法按文件声明的编码读取导出。' : error.message;
+      fileHintEl.textContent = '读取未完成，请检查文件或尝试切换备用文本编码';
+      renderStatus(msg, { className: 'status-error' });
+      renderEmptyState('无法读取此文件', msg, false);
+    }
+  }
+}
+
+let activeBgObjectUrl = '';
+
+const defaultFallbackSvg = [
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">',
+  '<defs>',
+  '<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">',
+  '<stop offset="0%" stop-color="#4e677d"/>',
+  '<stop offset="50%" stop-color="#9cb2c2"/>',
+  '<stop offset="100%" stop-color="#dce2de"/>',
+  '</linearGradient>',
+  '</defs>',
+  '<rect width="1600" height="900" fill="url(#sky)"/>',
+  '<path d="M0 540 L180 430 L340 495 L510 345 L680 465 L890 365 L1080 450 L1320 380 L1600 470 L1600 900 L0 900 Z" fill="#465c6e" opacity="0.72"/>',
+  '<path d="M0 680 Q360 620 740 675 T1600 660 L1600 900 L0 900 Z" fill="#3a4c38" opacity="0.88"/>',
+  '</svg>'
+].join('');
+const defaultFallbackBgUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(defaultFallbackSvg);
+let resolvedDefaultBgUrl = defaultFallbackBgUrl;
+
+async function resolveDefaultBgUrl() {
+  try {
+    await verifyImageUrl(defaultFallbackBgUrl);
+    resolvedDefaultBgUrl = defaultFallbackBgUrl;
+  } catch {
+    resolvedDefaultBgUrl = defaultFallbackBgUrl;
+  }
+  return resolvedDefaultBgUrl;
+}
+
+function setBackgroundUrl(url, isCustom, hintText = '') {
+  if (activeBgObjectUrl && activeBgObjectUrl !== url) {
+    URL.revokeObjectURL(activeBgObjectUrl);
+    activeBgObjectUrl = '';
+  }
+  if (isCustom && url.startsWith('blob:')) {
+    activeBgObjectUrl = url;
+  }
+  bgLayer.style.backgroundImage = `url("${url}")`;
+  bgResetBtn.hidden = !isCustom;
+  if (hintText) {
+    bgHint.textContent = hintText;
+    bgHint.hidden = false;
+  } else {
+    bgHint.textContent = '';
+    bgHint.hidden = true;
+  }
+}
+
+function openBgDb() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open('mechanics-viewer-prefs', 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('bg')) db.createObjectStore('bg');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('IndexedDB open error'));
+  });
+}
+
+async function saveCustomBgBlob(blob) {
+  const db = await openBgDb();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('bg', 'readwrite');
+      tx.objectStore('bg').put(blob, 'custom');
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function loadCustomBgBlob() {
+  const db = await openBgDb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction('bg', 'readonly');
+      const req = tx.objectStore('bg').get('custom');
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function clearCustomBgBlob() {
+  const db = await openBgDb();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('bg', 'readwrite');
+      tx.objectStore('bg').delete('custom');
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+function verifyImageUrl(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error('无法读取此图片文件。'));
+    img.src = url;
+  });
+}
+
+async function initBackground() {
+  setBackgroundUrl(defaultFallbackBgUrl, false);
+  const defaultReady = resolveDefaultBgUrl();
+  try {
+    const blob = await loadCustomBgBlob();
+    if (blob) {
+      const url = URL.createObjectURL(blob);
+      try {
+        await verifyImageUrl(url);
+        setBackgroundUrl(url, true);
+        return;
+      } catch {
+        URL.revokeObjectURL(url);
+      }
+    }
+  } catch {
+    // Fallback silently to default background when IndexedDB is restricted.
+  }
+  setBackgroundUrl(await defaultReady, false);
+}
+
+async function handleBackgroundUpload(file) {
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  try {
+    await verifyImageUrl(url);
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    bgHint.textContent = error.message;
+    bgHint.hidden = false;
+    return;
+  }
+  let persisted = true;
+  try {
+    await saveCustomBgBlob(file);
+  } catch {
+    persisted = false;
+  }
+  setBackgroundUrl(url, true, persisted ? '' : '已应用于本次会话（当前环境无法持久保存）');
+}
+
+async function resetBackground() {
+  bgFileInput.value = '';
+  try {
+    await clearCustomBgBlob();
+  } catch {
+    // Ignore storage cleanup errors when falling back to default.
+  }
+  setBackgroundUrl(await resolveDefaultBgUrl(), false);
+}
+
+bgFileInput.addEventListener('change', () => handleBackgroundUpload(bgFileInput.files?.[0] || null));
+bgResetBtn.addEventListener('click', resetBackground);
+fileInput.addEventListener('change', () => {
+  const file = fileInput.files[0];
+  fileInput.value = '';
+  if (file) loadFile(file);
+});
+encoding.addEventListener('change', () => { if (activeFile) loadFile(activeFile); });
+query.addEventListener('input', scheduleFilter);
+query.addEventListener('keydown', event => {
+  if (event.key === 'Enter') filterRecords();
+});
+plugin.addEventListener('change', filterRecords);
+signature.addEventListener('change', filterRecords);
+resetFiltersBtn.addEventListener('click', resetFilters);
+more.addEventListener('click', renderMore);
+toTop.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+
+importPanel.addEventListener('dragover', event => {
+  event.preventDefault();
+  importPanel.classList.add('is-dragover');
+});
+importPanel.addEventListener('dragleave', event => {
+  if (!importPanel.contains(event.relatedTarget)) {
+    importPanel.classList.remove('is-dragover');
+  }
+});
+importPanel.addEventListener('drop', event => {
+  event.preventDefault();
+  importPanel.classList.remove('is-dragover');
+  const dropped = event.dataTransfer?.files?.[0];
+  if (dropped) loadFile(dropped);
+});
+
+initBackground();
+filterRecords();
+renderEmptyState(
+  '尚未导入导出文件',
+  '点击顶部「选择导出文件」或将 SSEEdit 生成的 mechanics-export.txt 拖放到导入区即可开始查询。',
+  false
+);
+</script>
+</body>
+</html>
